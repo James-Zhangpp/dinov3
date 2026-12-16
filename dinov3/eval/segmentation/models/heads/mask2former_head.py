@@ -23,6 +23,13 @@ class Mask2FormerHead(nn.Module):
         ignore_value: int = -1,
         # extra parameters
         transformer_in_feature: str = "multi_scale_pixel_decoder",
+        transformer_nheads: int = 16,
+        transformer_dim_feedforward: int = 4096,
+        transformer_enc_layers: int = 6,
+        num_queries: int = 100,
+        nheads: int = 16,
+        dim_feedforward: int = 4096,
+        dec_layers: int = 9,
     ):
         """
         NOTE: this interface is experimental.
@@ -47,9 +54,9 @@ class Mask2FormerHead(nn.Module):
         self.pixel_decoder = MSDeformAttnPixelDecoder(
             input_shape=orig_input_shape,
             transformer_dropout=0.0,
-            transformer_nheads=16,
-            transformer_dim_feedforward=4096,
-            transformer_enc_layers=6,
+            transformer_nheads=transformer_nheads,
+            transformer_dim_feedforward=transformer_dim_feedforward,
+            transformer_enc_layers=transformer_enc_layers,
             conv_dim=hidden_dim,
             mask_dim=hidden_dim,
             norm="GN",
@@ -61,10 +68,10 @@ class Mask2FormerHead(nn.Module):
             mask_classification=True,
             num_classes=num_classes,
             hidden_dim=hidden_dim,
-            num_queries=100,
-            nheads=16,
-            dim_feedforward=4096,
-            dec_layers=9,
+            num_queries=num_queries,
+            nheads=nheads,
+            dim_feedforward=dim_feedforward,
+            dec_layers=dec_layers,
             pre_norm=False,
             mask_dim=hidden_dim,
             enforce_input_project=False,

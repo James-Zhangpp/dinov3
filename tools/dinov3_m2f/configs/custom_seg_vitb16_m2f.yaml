@@ -1,0 +1,62 @@
+# DINOv3 + Mask2Former 自定义语义分割配置（Windows 单卡轻量默认配置）
+
+model:
+  # 可选: dinov3_vits16, dinov3_vitb16, dinov3_vitl16
+  backbone_arch: "dinov3_vitb16"
+  # 本地 DINOv3 预训练骨干权重路径（.pth），为空时使用随机初始化（仅用于测试）
+  backbone_weights: ""
+  backbone_out_layers: "FOUR_EVEN_INTERVALS"
+  # 是否冻结 DINOv3 Backbone（true: 仅训练 Adapter + Mask2FormerHead；false: 全量微调）
+  freeze_backbone: true
+  backbone_lr_scale: 0.1
+
+  # 类别总数（含背景 0，例如 1 个前景类 + 背景 = 2）
+  num_classes: 2
+  # Mask2Former 轻量维度配置（适配单卡显存）
+  hidden_dim: 256
+  nheads: 8
+  dim_feedforward: 2048
+  enc_layers: 6
+  dec_layers: 9
+  num_queries: 100
+
+data:
+  train_img_dir: "data/train/images"
+  train_mask_dir: "data/train/masks"
+  val_img_dir: "data/val/images"
+  val_mask_dir: "data/val/masks"
+  # 输入尺寸必须为 32 的倍数（DINOv3_Adapter 1/32 下采样要求）
+  img_size: [512, 512]
+  scale_range: [0.5, 2.0]
+  flip_prob: 0.5
+  ignore_index: 255
+  reduce_zero_label: false
+  num_workers: 4
+
+train:
+  output_dir: "outputs/dinov3_m2f_vitb16"
+  max_iters: 10000
+  batch_size: 4
+  lr: 1.0e-4
+  weight_decay: 0.05
+  amp: true
+  grad_clip: 0.01
+  log_interval: 20
+  eval_interval: 500
+  save_full_checkpoint: true
+  seed: 42
+
+loss:
+  class_weight: 2.0
+  mask_weight: 5.0
+  dice_weight: 5.0
+  no_object_weight: 0.1
+  num_points: 12544
+  oversample_ratio: 3.0
+  importance_sample_ratio: 0.75
+
+infer:
+  mode: "whole"          # "whole"（整图）或 "slide"（滑窗）
+  crop_size: [512, 512]
+  stride: [384, 384]
+  alpha: 0.5             # 彩色叠加透明度
