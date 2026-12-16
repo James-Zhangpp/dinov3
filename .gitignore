@@ -17,5 +17,6 @@ dist/
 # Ignore vscode directory
 .vscode/
 
-# Ignore training outputs
+# Ignore training outputs and datasets
 outputs/
+**/datasets/
