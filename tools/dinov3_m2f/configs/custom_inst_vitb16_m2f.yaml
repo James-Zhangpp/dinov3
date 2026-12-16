@@ -1,0 +1,61 @@
+# DINOv3 + Mask2Former 自定义实例分割配置（直接读取 YOLO-Seg 原始标注）
+
+task: "instance"
+
+model:
+  # 可选: dinov3_vits16, dinov3_vitb16, dinov3_vitl16
+  backbone_arch: "dinov3_vitb16"
+  # "auto" 从 HuggingFace 自动下载，或填入本地 .pth / .safetensors 路径
+  backbone_weights: "auto"
+  backbone_out_layers: "FOUR_EVEN_INTERVALS"
+  freeze_backbone: true
+  backbone_lr_scale: 0.1
+
+  # 实例分割前景类别数（直接等于 YOLO data.yaml 中的 nc，不含背景类）
+  num_classes: 1
+  # Mask2Former 轻量维度配置（适配单卡显存）
+  hidden_dim: 256
+  nheads: 8
+  dim_feedforward: 2048
+  enc_layers: 6
+  dec_layers: 9
+  num_queries: 100
+
+data:
+  train_img_dir: "tools/datasets/Line8_FPC/images/train"
+  train_label_dir: "tools/datasets/Line8_FPC/labels/train"
+  val_img_dir: "tools/datasets/Line8_FPC/images/val"
+  val_label_dir: "tools/datasets/Line8_FPC/labels/val"
+  # 输入尺寸必须为 32 的倍数（DINOv3_Adapter 1/32 下采样要求）
+  img_size: [512, 512]
+  scale_range: [0.5, 2.0]
+  flip_prob: 0.5
+  num_workers: 0
+
+train:
+  output_dir: "outputs/dinov3_m2f_inst_vitb16"
+  max_iters: 3000
+  batch_size: 4
+  lr: 1.0e-4
+  weight_decay: 0.05
+  amp: true
+  grad_clip: 0.01
+  log_interval: 20
+  eval_interval: 200
+  save_full_checkpoint: true
+  seed: 42
+
+loss:
+  class_weight: 2.0
+  mask_weight: 5.0
+  dice_weight: 5.0
+  no_object_weight: 0.1
+  num_points: 12544
+  oversample_ratio: 3.0
+  importance_sample_ratio: 0.75
+
+infer:
+  score_thresh: 0.5
+  mask_thresh: 0.5
+  max_detections: 100
+  alpha: 0.5

@@ -3,6 +3,7 @@
 # Standalone inference script for DINOv3 + Mask2Former semantic segmentation.
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import Tuple
@@ -19,6 +20,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from dataset import IMAGENET_MEAN, IMAGENET_STD, IMAGE_EXTS
+from instance_metrics import decode_instance_predictions, render_instance_overlay
 from model_builder import build_dinov3_mask2former, load_checkpoint
 
 
@@ -104,6 +106,7 @@ def main():
     load_checkpoint(model, args.checkpoint, strict=False)
     model.eval()
 
+    task = str(cfg.get("task", "semantic")).lower()
     icfg = cfg.get("infer", {})
     mode = args.mode or icfg.get("mode", "whole")
     img_size = tuple(cfg["data"]["img_size"])
@@ -122,10 +125,54 @@ def main():
         raise FileNotFoundError(f"输入路径不存在: {in_path}")
 
     out_dir = Path(args.output)
-    mask_out_dir = out_dir / "masks"
     vis_out_dir = out_dir / "overlay"
-    mask_out_dir.mkdir(parents=True, exist_ok=True)
     vis_out_dir.mkdir(parents=True, exist_ok=True)
+
+    if task == "instance":
+        res_out_dir = out_dir / "results"
+        res_out_dir.mkdir(parents=True, exist_ok=True)
+        score_th = float(icfg.get("score_thresh", 0.5))
+        mask_th = float(icfg.get("mask_thresh", 0.5))
+        max_det = int(icfg.get("max_detections", 100))
+
+        for p in img_paths:
+            pil_img = Image.open(p).convert("RGB")
+            orig_w, orig_h = pil_img.size
+            img_tensor = preprocess_image(pil_img).to(device)
+            resized = F.interpolate(img_tensor, size=img_size, mode="bilinear", align_corners=False)
+            with torch.no_grad():
+                pred_logits, pred_masks = model.forward_instance(resized)
+            pred_masks_orig = F.interpolate(pred_masks, size=(orig_h, orig_w), mode="bilinear", align_corners=False)
+            inst = decode_instance_predictions(
+                pred_logits[0], pred_masks_orig[0], score_thresh=score_th, mask_thresh=mask_th, max_detections=max_det
+            )
+
+            orig_np = np.array(pil_img, dtype=np.uint8)
+            vis_np = render_instance_overlay(
+                orig_np, inst["masks"], inst["labels"], scores=inst["scores"], boxes=inst["boxes"], alpha=alpha
+            )
+            Image.fromarray(vis_np).save(vis_out_dir / f"{p.stem}.png")
+
+            records = []
+            for i in range(inst["scores"].shape[0]):
+                records.append(
+                    {
+                        "class_id": int(inst["labels"][i].item()),
+                        "score": round(float(inst["scores"][i].item()), 4),
+                        "bbox": [round(float(v), 2) for v in inst["boxes"][i].tolist()],
+                        "area": int(inst["masks"][i].sum().item()),
+                    }
+                )
+            (res_out_dir / f"{p.stem}.json").write_text(
+                json.dumps({"image": p.name, "instances": records}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+
+        print(f"[Infer] 完成 {len(img_paths)} 张图像实例分割推理，结果已保存至 {out_dir}")
+        return
+
+    mask_out_dir = out_dir / "masks"
+    mask_out_dir.mkdir(parents=True, exist_ok=True)
 
     for p in img_paths:
         pil_img = Image.open(p).convert("RGB")

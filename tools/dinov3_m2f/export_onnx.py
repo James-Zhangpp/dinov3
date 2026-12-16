@@ -18,7 +18,7 @@ from model_builder import build_dinov3_mask2former, load_checkpoint
 
 
 class ONNXSemanticWrapper(torch.nn.Module):
-    """封装 forward_semantic 作为 ONNX 导出入口，输入 [B, 3, H, W]，输出 [B, C, H, W]。"""
+    """封装 forward_semantic 作为语义分割 ONNX 导出入口，输入 [B, 3, H, W]，输出 [B, C, H, W]。"""
 
     def __init__(self, model):
         super().__init__()
@@ -26,6 +26,17 @@ class ONNXSemanticWrapper(torch.nn.Module):
 
     def forward(self, images: torch.Tensor) -> torch.Tensor:
         return self.model.forward_semantic(images)
+
+
+class ONNXInstanceWrapper(torch.nn.Module):
+    """封装 forward_instance 作为实例分割 ONNX 导出入口，输出 (pred_logits, pred_masks)。"""
+
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+
+    def forward(self, images: torch.Tensor):
+        return self.model.forward_instance(images)
 
 
 def main():
@@ -47,17 +58,32 @@ def main():
         load_checkpoint(model, args.checkpoint, strict=False)
     model.eval()
 
-    wrapper = ONNXSemanticWrapper(model).to(device).eval()
+    task = str(cfg.get("task", "semantic")).lower()
+    wrapper = (ONNXInstanceWrapper(model) if task == "instance" else ONNXSemanticWrapper(model)).to(device).eval()
     h, w = [int(x) for x in cfg["data"]["img_size"]]
     dummy_input = torch.randn(1, 3, h, w, device=device, dtype=torch.float32)
 
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    dynamic_axes = {"images": {0: "batch"}, "probs": {0: "batch"}} if args.dynamic_batch else None
+    if task == "instance":
+        output_names = ["pred_logits", "pred_masks"]
+        dynamic_axes = (
+            {"images": {0: "batch"}, "pred_logits": {0: "batch"}, "pred_masks": {0: "batch"}}
+            if args.dynamic_batch
+            else None
+        )
+    else:
+        output_names = ["probs"]
+        dynamic_axes = {"images": {0: "batch"}, "probs": {0: "batch"}} if args.dynamic_batch else None
 
     with torch.no_grad():
-        torch_out = wrapper(dummy_input).cpu().numpy()
+        torch_outs = wrapper(dummy_input)
+        torch_outs_np = (
+            [t.cpu().numpy() for t in torch_outs]
+            if isinstance(torch_outs, tuple)
+            else [torch_outs.cpu().numpy()]
+        )
         torch.onnx.export(
             wrapper,
             dummy_input,
@@ -66,12 +92,12 @@ def main():
             opset_version=args.opset,
             do_constant_folding=True,
             input_names=["images"],
-            output_names=["probs"],
+            output_names=output_names,
             dynamic_axes=dynamic_axes,
             dynamo=False,
         )
 
-    print(f"[ONNX] 模型已导出至 {out_path} (opset={args.opset}, shape=[1, 3, {h}, {w}])")
+    print(f"[ONNX] 模型 ({task}) 已导出至 {out_path} (opset={args.opset}, shape=[1, 3, {h}, {w}])")
 
     try:
         import onnx
@@ -87,9 +113,10 @@ def main():
         if device.type == "cuda" and "CUDAExecutionProvider" in ort.get_available_providers():
             providers.insert(0, "CUDAExecutionProvider")
         sess = ort.InferenceSession(str(out_path), providers=providers)
-        ort_out = sess.run(["probs"], {"images": dummy_input.cpu().numpy()})[0]
-        max_diff = float(np.max(np.abs(torch_out - ort_out)))
-        print(f"[ONNXRuntime] 校验通过，PyTorch vs ORT 最大绝对误差: {max_diff:.6e}")
+        ort_outs = sess.run(output_names, {"images": dummy_input.cpu().numpy()})
+        for name, t_np, o_np in zip(output_names, torch_outs_np, ort_outs):
+            max_diff = float(np.max(np.abs(t_np - o_np)))
+            print(f"[ONNXRuntime] {name} 校验通过，最大绝对误差: {max_diff:.6e}")
     except ImportError:
         print("[ONNXRuntime] 未安装 onnxruntime 包，跳过数值一致性校验。")
 

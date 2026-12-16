@@ -3,8 +3,8 @@
 model:
   # 可选: dinov3_vits16, dinov3_vitb16, dinov3_vitl16
   backbone_arch: "dinov3_vitb16"
-  # 本地 DINOv3 预训练骨干权重路径（.pth），为空时使用随机初始化（仅用于测试）
-  backbone_weights: ""
+  # 本地 DINOv3 预训练骨干权重路径（.pth），"auto" 表示自动下载，为空 "" 时随机初始化
+  backbone_weights: "auto"
   backbone_out_layers: "FOUR_EVEN_INTERVALS"
   # 是否冻结 DINOv3 Backbone（true: 仅训练 Adapter + Mask2FormerHead；false: 全量微调）
   freeze_backbone: true
@@ -21,10 +21,10 @@ model:
   num_queries: 100
 
 data:
-  train_img_dir: "data/train/images"
-  train_mask_dir: "data/train/masks"
-  val_img_dir: "data/val/images"
-  val_mask_dir: "data/val/masks"
+  train_img_dir: "tools/datasets/Line8_FPC/images/train"
+  train_mask_dir: "tools/datasets/Line8_FPC/masks/train"
+  val_img_dir: "tools/datasets/Line8_FPC/images/val"
+  val_mask_dir: "tools/datasets/Line8_FPC/masks/val"
   # 输入尺寸必须为 32 的倍数（DINOv3_Adapter 1/32 下采样要求）
   img_size: [512, 512]
   scale_range: [0.5, 2.0]
